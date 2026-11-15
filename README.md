@@ -31,9 +31,9 @@ A reference-implementation project for intent-aware QoS on mixed home broadband 
 
 ## Current status
 
-Steps 01–07 are complete. The routed IPv4/IPv6 lab supports single-client and four-device configurations with independently controlled ISP limits. Static CAKE enforcement and restoration were verified in Ubuntu, with matched uncontrolled and static captures for both address families. [Step 7 verification](docs/environments/phase-07-verification.json)
+Steps 01–08 are complete. The routed IPv4/IPv6 lab supports single-client and four-device configurations with independently controlled ISP limits. Static CAKE enforcement and restoration were verified in Ubuntu, with matched uncontrolled and static captures for both address families. The observer now records validated flow windows, interface rates, qdisc backlog and ICMP health samples during controlled upload and download traffic. [Step 7 verification](docs/environments/phase-07-verification.json) · [Step 8 verification](docs/environments/phase-08-verification.json)
 
-Step 08 is the metadata and metrics collector. The classifier, estimator, adaptive controller, dashboard and full QoS acceptance experiments follow.
+The classifier, estimator, adaptive controller, dashboard and full QoS acceptance experiments follow.
 
 ## Run the phase-3 checks
 

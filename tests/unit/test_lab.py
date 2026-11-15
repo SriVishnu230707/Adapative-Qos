@@ -40,11 +40,15 @@ class FakeCommands:
     def __init__(self, names=(), fail=None):
         self.names = set(names)
         self.calls = []
+        self.inputs = []
         self.fail = fail
         self.pids = {}
+        self.accounting = {}
 
-    def run(self, args):
+    def run(self, args, *, input=None):
         self.calls.append(args)
+        if input is not None:
+            self.inputs.append((args, input))
         if self.fail and self.fail(args):
             raise LabError("injected command failure")
         if args == ["ip", "netns", "list"]:
@@ -60,8 +64,14 @@ class FakeCommands:
     def ip(self, namespace, *args):
         return self.run(["ip", "-n", namespace, *args])
 
-    def inside(self, namespace, *args):
-        return self.run(["ip", "netns", "exec", namespace, *args])
+    def inside(self, namespace, *args, **kwargs):
+        command = ["ip", "netns", "exec", namespace, *args]
+        if args[:3] == ("sysctl", "-n", "net.netfilter.nf_conntrack_acct"):
+            self.calls.append(command)
+            return self.accounting.get(namespace, "0")
+        if len(args) == 3 and args[:2] == ("sysctl", "-qw") and args[2].startswith("net.netfilter.nf_conntrack_acct="):
+            self.accounting[namespace] = args[2].split("=", 1)[1]
+        return self.run(command, **kwargs)
 
 
 def fake_lab(fail=None):
@@ -112,6 +122,24 @@ def test_partial_setup_cleans_only_successfully_created_namespaces():
     assert [a for a in lab.commands.calls if a[:3] == ["ip", "netns", "delete"]] == [["ip", "netns", "delete", "qos-client"]]
 
 
+def test_setup_installs_conntrack_hook_before_creating_traffic_links():
+    config, digest = load_lab_config(ROOT / "configs/lab.yaml")
+    fail_link = lambda args: args[:4] == ["ip", "-n", "qos-client", "link"] and args[4] == "add"
+    commands, store = FakeCommands(fail=fail_link), MemoryStore()
+    identities = {name: OwnedNamespace(name=name, device=1, inode=i + 100) for i, name in enumerate(config.namespaces)}
+    lab = Lab(store, commands, identity=lambda name: identities[name], boot_id="test-boot",
+              hold_namespace=lambda name: nullcontext(), before_down=lambda lab: None)
+    with pytest.raises(LabError, match="injected"):
+        lab.up(config, digest)
+    rulesets = [source for args, source in commands.inputs if args[-3:] == ["nft", "-f", "-"]]
+    assert len(rulesets) == 1
+    assert "hook forward priority -190" in rulesets[0]
+    assert "ct state { new, established, related } counter" in rulesets[0]
+    install_index = next(i for i, args in enumerate(commands.calls) if args[-3:] == ["nft", "-f", "-"])
+    link_index = next(i for i, args in enumerate(commands.calls) if args[:4] == ["ip", "-n", "qos-client", "link"] and args[4] == "add")
+    assert install_index < link_index
+
+
 def test_cleanup_attempts_other_owned_namespaces_and_preserves_failed_journal():
     lab, config, digest, identities = fake_lab(fail=lambda args: args == ["ip", "netns", "delete", "qos-server"])
     seed(lab, config, digest, identities)
@@ -122,6 +150,15 @@ def test_cleanup_attempts_other_owned_namespaces_and_preserves_failed_journal():
     lab.commands.fail = None
     assert lab.down()["status"] == "absent"
     assert lab.down() == {"status": "absent", "removed": []}
+
+
+def test_teardown_restores_gateway_conntrack_accounting_setting():
+    lab, config, digest, identities = fake_lab()
+    seed(lab, config, digest, identities)
+    lab.store.save(lab.store.load().model_copy(update={"conntrack_acct_before": "0"}))
+    lab.down()
+    assert ["ip", "netns", "exec", config.gateway.namespace, "sysctl", "-qw",
+            "net.netfilter.nf_conntrack_acct=0"] in lab.commands.calls
 
 
 def test_replaced_namespace_prevents_all_deletion():

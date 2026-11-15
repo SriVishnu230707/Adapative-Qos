@@ -28,6 +28,15 @@ class LabError(RuntimeError):
     pass
 
 
+CONNTRACK_OBSERVER_RULESET = """table inet adaptive_qos_observer {
+ chain forward {
+  type filter hook forward priority -190; policy accept;
+  ct state { new, established, related } counter
+ }
+}
+"""
+
+
 class OwnedNamespace(ValueModel):
     name: NamespaceName
     device: NonNegativeInt
@@ -59,6 +68,7 @@ class LabState(ValueModel):
     owned: tuple[OwnedNamespace, ...] = ()
     processes: tuple[OwnedProcess, ...] = ()
     static_qos: StaticInstallation | None = None
+    conntrack_acct_before: Literal["0", "1"] | None = None
 
 
 class Commands:
@@ -216,6 +226,10 @@ class Lab:
         collisions = existing.intersection(config.namespaces)
         if collisions:
             raise LabError(f"namespace collision; nothing changed: {', '.join(sorted(collisions))}")
+        # The accounting sysctl is absent until nf_conntrack is loaded. Module
+        # loading is system-wide kernel setup; all network configuration below
+        # remains confined to namespaces created and pinned by this lab.
+        self.commands.run(["modprobe", "nf_conntrack"])
         state = LabState(run_id=uuid.uuid4().hex, boot_id=self.boot_id, phase="building", config=config, config_sha256=digest)
         self.store.save(state)
         try:
@@ -236,6 +250,17 @@ class Lab:
                 forwarding = "1" if name in config.routers else "0"
                 self.commands.inside(name, "sysctl", "-qw", f"net.ipv4.ip_forward={forwarding}",
                                      f"net.ipv6.conf.all.forwarding={forwarding}")
+            gateway = config.gateway.namespace
+            previous_accounting = self.commands.inside(gateway, "sysctl", "-n", "net.netfilter.nf_conntrack_acct").strip()
+            if previous_accounting not in ("0", "1"):
+                raise LabError("gateway reported an invalid conntrack accounting value")
+            state = state.model_copy(update={"conntrack_acct_before": previous_accounting})
+            self.store.save(state)
+            self.commands.inside(gateway, "sysctl", "-qw", "net.netfilter.nf_conntrack_acct=1")
+            accounting = self.commands.inside(gateway, "sysctl", "-n", "net.netfilter.nf_conntrack_acct")
+            if accounting.strip() != "1":
+                raise LabError("conntrack accounting did not enable in the owned gateway namespace")
+            self.commands.inside(gateway, "nft", "-f", "-", input=CONNTRACK_OBSERVER_RULESET)
             for index, link in enumerate(config.links):
                 peer = f"aqv{state.run_id[:7]}{index}"
                 self.commands.ip(link.a.namespace, "link", "add", link.a.interface, "type", "veth", "peer", "name", peer)
@@ -380,6 +405,9 @@ class Lab:
         removed, errors = [], []
         for owned in reversed(state.owned):
             try:
+                if owned.name == state.config.gateway.namespace and state.conntrack_acct_before is not None and self.owned_identity(owned):
+                    self.commands.inside(owned.name, "sysctl", "-qw",
+                                         f"net.netfilter.nf_conntrack_acct={state.conntrack_acct_before}")
                 if self.owned_identity(owned):
                     self.commands.run(["ip", "netns", "delete", owned.name])
                     if self.owned_identity(owned):

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "status": "pass",
+  "scope": "Step 08 metadata and metric observation in the dedicated Ubuntu network-namespace lab. This verifies collection only; it does not claim classification, capacity estimation, adaptive control, or full QoS acceptance.",
+  "recorded_at_utc": "2026-11-15T15:42:55Z",
+  "repository_revision": "3ab928392d7a69e457d9654a47e7d8d9447e85d0",
+  "source_manifest_sha256": "dc661100133137f3f55c721988f5f90c04619fe5aad217c1f64c41cb383468a0",
+  "environment": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "kernel": "6.8.0-147-generic",
+    "vm": "adaptive-qos-ubuntu-24.04",
+    "lab_config": "configs/lab.yaml",
+    "topology": "one synthetic client, owned gateway, ISP emulator, and iperf3 server"
+  },
+  "implementation": {
+    "conntrack_module_loaded_when_needed": true,
+    "accounting_enabled_before_traffic": true,
+    "prior_accounting_setting_restored_on_cleanup": true,
+    "owned_gateway_conntrack_hook": "accept-only forward chain matching new/established/related state and incrementing a counter",
+    "raw_payload_capture": false
+  },
+  "controlled_capture": {
+    "run_id": "d7e0fa6494b449b08ea3b74860d5ccfa",
+    "capture_path_on_vm": "/home/qos/step08-live-1794757375/observations.jsonl",
+    "traffic": "iperf3 TCP upload and reverse download, 50 Mbit/s target, 4 seconds per direction",
+    "snapshots": 16,
+    "flow_windows": 54,
+    "upload_bytes_delta": 19451794,
+    "download_bytes_delta": 16432450,
+    "available_interface_rate_samples": 30,
+    "available_queue_backlog_and_length_samples": 64,
+    "validated_metric_records": 160,
+    "cleanup": "pass; all four namespaces removed and lab journal cleared"
+  },
+  "test_results": {
+    "windows_full_suite": {"passed": 198, "skipped": 19},
+    "ubuntu_full_suite": {"passed": 199, "skipped": 18},
+    "ubuntu_source_manifest_verification": "pass"
+  },
+  "limitations": [
+    "One-second counter windows provide coarse rates, not packet inter-arrival times.",
+    "The VM's TCP conntrack output omits a kernel connection ID; a short flow between samples can be missed, and reuse of an identical five-tuple between adjacent samples cannot be distinguished on this kernel.",
+    "ICMP RTT/loss are basic path-health measurements and do not establish application quality.",
+    "The classifier, link estimator, adaptive controller, dashboard, and full QoS acceptance procedures remain future steps."
+  ]
+}

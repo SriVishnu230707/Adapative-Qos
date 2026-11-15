@@ -4,7 +4,7 @@
 
 Implement these steps in order. Each step produces something you can inspect or run. Advance after its completion check passes.
 
-Steps 01–07 are complete. The verified foundation includes the Linux environment, shared contracts, routed IPv4/IPv6 lab, independent ISP emulator, and matched workload measurements with static CAKE enforcement. Linux CAKE, Python, nftables and conntrack are project choices.
+Steps 01–08 are complete. The verified foundation includes the Linux environment, shared contracts, routed IPv4/IPv6 lab, independent ISP emulator, matched workload measurements with static CAKE enforcement, and a metadata observer verified against controlled traffic. Linux CAKE, Python, nftables and conntrack are project choices.
 
 <a name="step-01"></a>
 
@@ -128,15 +128,17 @@ Both address families passed the matched captures. The verification record inclu
 
 **08. Implement metadata and metric collection**
 
-- [ ] Enable conntrack accounting before starting test connections.
-- [ ] Collect per-direction byte/packet deltas, duration and coarse traffic-window features.
-- [ ] Collect queue backlog, rates, probe measurements and available endpoint quality measurements.
-- [ ] Handle counter resets, expired connections, restarts and stale samples.
-- [ ] Store raw and normalized observations without inspecting application payloads.
+- [x] Enable conntrack accounting before starting test connections; restore the prior setting during owned-gateway teardown.
+- [x] Collect per-direction byte/packet deltas, elapsed windows and interface rates.
+- [x] Collect qdisc backlog and ICMP RTT/loss measurements where available.
+- [x] Handle counter resets, expired connections, first observations, restarts and stale samples with explicit reasons.
+- [x] Store raw kernel snapshots and schema-validated normalized observations without inspecting application payloads.
 
-**Output:** `src/adaptive_qos/observer.py`, `storage.py` and timestamped records.
+**Output:** `src/adaptive_qos/observer.py`, [observer guide](observer.md), and timestamped JSONL snapshots in a private run directory. The snapshot file is the replayable storage format; no separate database is introduced at this stage.
 
-**Complete when:** records match known traffic direction/rate, distinguish unavailable from zero, and support replay. Do not claim precise inter-arrival features from coarse counter snapshots.
+**Complete when:** unit checks validate parsing and unavailable states, and a controlled upload/download run confirms that records match known traffic direction/rate. Do not claim precise inter-arrival features from coarse counter snapshots.
+
+**Verification:** [Step 8 observer verification](environments/phase-08-verification.json)
 
 [Detailed guidance](implementation-plan.md#step-6)
 
